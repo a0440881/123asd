@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube 影片音訊轉文字工具</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background-color: #f8fafc;
+    }
+    .spinner {
+      border: 3px solid #fee2e2;
+      border-top: 3px solid #dc2626;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- 頂部導覽 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-bold text-lg text-slate-900 leading-tight">YouTube 影片音訊轉文字</h1>
+          <p class="text-xs text-slate-500">自動抓取字幕或 AI 語音辨識，一鍵複製與下載文檔</p>
+        </div>
+      </div>
+
+      <div id="apiBadge" class="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        正在檢查後端連線…
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+
+    <!-- 輸入卡片 -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+      <div>
+        <label for="ytUrl" class="block text-sm font-semibold text-slate-700 mb-2">YouTube 影片分享網址或影片 ID</label>
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input
+            id="ytUrl"
+            type="text"
+            placeholder="貼上連結，例如 https://www.youtube.com/watch?v=... 或 https://youtu.be/..."
+            class="flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 transition"
+          />
+          <button
+            id="startBtn"
+            onclick="startTranscribe()"
+            class="bg-red-600 hover:bg-red-700 active:bg-red-800 disabled:bg-slate-300 text-white font-semibold px-6 py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+            </svg>
+            開始擷取文字
+          </button>
+        </div>
+      </div>
+
+      <!-- 選項列 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+        <div>
+          <label class="block text-xs font-medium text-slate-500 mb-1">語言偏好</label>
+          <select id="preferLang" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500">
+            <option value="auto" selected>自動偵測（繁體中文優先）</option>
+            <option value="zh-Hant">繁體中文</option>
+            <option value="zh-Hans">簡體中文</option>
+            <option value="en">英文 (English)</option>
+            <option value="ja">日文 (日本語)</option>
+            <option value="ko">韓文 (한국어)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-500 mb-1">顯示格式</label>
+          <select id="formatMode" onchange="renderTranscript()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500">
+            <option value="timestamp" selected>含時間軸分段（[00:12] 內容）</option>
+            <option value="paragraph">純文字段落（適合閱讀與複製）</option>
+            <option value="lines">逐句換行（無時間戳記）</option>
+          </select>
+        </div>
+
+        <div class="flex items-end">
+          <label class="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 cursor-pointer select-none">
+            <span class="text-sm text-slate-700 font-medium">中文自動轉繁體</span>
+            <input id="convertTrad" type="checkbox" checked class="w-4 h-4 accent-red-600 rounded" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 影片縮圖即時預覽 -->
+      <div id="previewCard" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center gap-4">
+        <img id="previewThumb" src="" alt="影片縮圖" class="w-32 h-20 object-cover rounded-lg bg-slate-200 shrink-0" />
+        <div class="min-w-0 flex-1">
+          <p class="text-xs text-slate-500">影片 ID：<span id="previewId" class="font-mono text-slate-700"></span></p>
+          <p id="previewTitle" class="text-sm font-semibold text-slate-900 truncate mt-0.5">準備解析影片資訊…</p>
+          <a id="previewLink" href="#" target="_blank" rel="noopener" class="inline-block text-xs text-red-600 hover:underline mt-1">在 YouTube 開啟原影片 ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 進度狀態區 -->
+    <section id="statusSection" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div id="statusSpinner" class="spinner"></div>
+          <div>
+            <p id="statusText" class="text-sm font-semibold text-slate-800">正在建立任務…</p>
+            <p id="statusSub" class="text-xs text-slate-500">優先嘗試抓取現成字幕；若無字幕將自動下載音訊並透過 Whisper AI 轉錄</p>
+          </div>
+        </div>
+        <span id="elapsedBadge" class="text-xs font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">0s</span>
+      </div>
+    </section>
+
+    <!-- 錯誤提示區 -->
+    <section id="errorSection" class="hidden bg-red-50 border border-red-200 rounded-2xl p-5 text-red-800 space-y-1">
+      <p class="font-semibold text-sm">轉錄過程發生錯誤</p>
+      <p id="errorText" class="text-xs leading-relaxed break-all"></p>
+    </section>
+
+    <!-- 結果輸出區 -->
+    <section id="resultSection" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-base font-bold text-slate-900">轉錄文稿結果</h2>
+            <span id="sourceBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"></span>
+            <span id="langBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
+            <span id="countBadge" class="text-xs text-slate-500"></span>
+          </div>
+          <p id="resultTitle" class="text-xs text-slate-500 truncate max-w-xl"></p>
+        </div>
+
+        <div class="relative w-full sm:w-64">
+          <input
+            id="searchInput"
+            type="text"
+            oninput="filterSegments()"
+            placeholder="篩選關鍵字段落…"
+            class="w-full rounded-xl border border-slate-300 pl-3 pr-8 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-red-500"
+          />
+          <button onclick="clearSearch()" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs">✕</button>
+        </div>
+      </div>
+
+      <!-- 操作按鈕列 -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button onclick="copyText()" id="copyBtn" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer">
+          一鍵複製全文
+        </button>
+        <button onclick="downloadFile('txt')" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer">
+          下載 .TXT
+        </button>
+        <button onclick="downloadFile('srt')" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer">
+          下載 .SRT 字幕
+        </button>
+        <button onclick="downloadFile('md')" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer">
+          下載 .MD 文檔
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-500">下方文字區可直接編輯校對，複製與下載將以最新編輯內容為準：</p>
+
+      <textarea
+        id="outputArea"
+        rows="14"
+        class="w-full rounded-xl border border-slate-300 p-4 text-sm leading-7 text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500 font-normal"
+      ></textarea>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 mt-8">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+      <span>YouTube 影片音訊轉文字工具 • FastAPI + Whisper AI</span>
+      <span>支援字幕擷取與無字幕音訊語音識別</span>
+    </div>
+  </footer>
+
+  <script>
+    let currentResult = null;
+    let pollTimer = null;
+    let clockTimer = null;
+    let startTime = 0;
+
+    function extractVideoId(input) {
+      const s = (input || "").trim();
+      const m = s.match(/(?:v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);
+      if (m) return m[1];
+      if (/^[\w-]{11}$/.test(s)) return s;
+      return null;
+    }
+
+    document.getElementById("ytUrl").addEventListener("input", (e) => {
+      const vid = extractVideoId(e.target.value);
+      const card = document.getElementById("previewCard");
+      if (vid) {
+        document.getElementById("previewId").textContent = vid;
+        document.getElementById("previewThumb").src = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        document.getElementById("previewLink").href = `https://www.youtube.com/watch?v=${vid}`;
+        document.getElementById("previewTitle").textContent = "已偵測到有效影片連結，點擊「開始擷取文字」即可處理";
+        card.classList.remove("hidden");
+      } else {
+        card.classList.add("hidden");
+      }
+    });
+
+    async function checkBackendHealth() {
+      const badge = document.getElementById("apiBadge");
+      try {
+        const res = await fetch("/api/health");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        badge.className = "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span>後端連線正常（Whisper: ${data.model || "base"}）`;
+      } catch (err) {
+        badge.className = "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-red-50 text-red-700 border border-red-200";
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span>無法連線至後端 API`;
+      }
+    }
+
+    function formatTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function formatSrtTime(sec) {
+      sec = Math.max(0, Number(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = Math.floor(sec % 60);
+      const ms = Math.round((sec - Math.floor(sec)) * 1000);
+      const pad = (n, w = 2) => String(n).padStart(w, "0");
+      return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms, 3)}`;
+    }
+
+    function stopTimers() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+    }
+
+    async function startTranscribe() {
+      const url = document.getElementById("ytUrl").value.trim();
+      const vid = extractVideoId(url);
+      if (!vid) {
+        showError("請貼上有效的 YouTube 影片網址（例如 https://www.youtube.com/watch?v=... 或 youtu.be/...）");
+        return;
+      }
+
+      stopTimers();
+      document.getElementById("errorSection").classList.add("hidden");
+      document.getElementById("resultSection").classList.add("hidden");
+      document.getElementById("statusSection").classList.remove("hidden");
+      document.getElementById("statusText").textContent = "正在送出轉錄請求…";
+      document.getElementById("startBtn").disabled = true;
+
+      startTime = Date.now();
+      clockTimer = setInterval(() => {
+        const sec = Math.floor((Date.now() - startTime) / 1000);
+        document.getElementById("elapsedBadge").textContent = `${sec}s`;
+      }, 1000);
+
+      try {
+        const res = await fetch("/api/transcribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url,
+            prefer_lang: document.getElementById("preferLang").value,
+            convert_trad: document.getElementById("convertTrad").checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "建立轉錄任務失敗");
+        }
+        pollJob(data.job_id);
+      } catch (err) {
+        stopTimers();
+        document.getElementById("startBtn").disabled = false;
+        document.getElementById("statusSection").classList.add("hidden");
+        showError(err.message || String(err));
+      }
+    }
+
+    function pollJob(jobId) {
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/jobs/${jobId}`);
+          const job = await res.json();
+          if (!res.ok) {
+            throw new Error(job.detail || "查詢任務狀態失敗");
+          }
+          if (job.stage) {
+            document.getElementById("statusText").textContent = job.stage;
+          }
+          if (job.status === "done") {
+            stopTimers();
+            document.getElementById("startBtn").disabled = false;
+            document.getElementById("statusSection").classList.add("hidden");
+            currentResult = job.result;
+            showResult(job.result);
+          } else if (job.status === "error") {
+            stopTimers();
+            document.getElementById("startBtn").disabled = false;
+            document.getElementById("statusSection").classList.add("hidden");
+            showError(job.error || "轉錄失敗");
+          }
+        } catch (err) {
+          stopTimers();
+          document.getElementById("startBtn").disabled = false;
+          document.getElementById("statusSection").classList.add("hidden");
+          showError(err.message || String(err));
+        }
+      }, 1500);
+    }
+
+    function showError(msg) {
+      document.getElementById("errorText").textContent = msg;
+      document.getElementById("errorSection").classList.remove("hidden");
+    }
+
+    function showResult(result) {
+      document.getElementById("previewTitle").textContent = result.title || result.video_id;
+      document.getElementById("resultTitle").textContent = result.title || result.video_id;
+      document.getElementById("sourceBadge").textContent = result.source_detail || "轉錄完成";
+      document.getElementById("langBadge").textContent = `語言：${result.language || "未知"}`;
+      document.getElementById("searchInput").value = "";
+      renderTranscript();
+      document.getElementById("resultSection").classList.remove("hidden");
+    }
+
+    function renderTranscript(keyword = "") {
+      if (!currentResult || !Array.isArray(currentResult.segments)) return;
+      const mode = document.getElementById("formatMode").value;
+      const kw = keyword.trim().toLowerCase();
+      const segs = kw
+        ? currentResult.segments.filter((s) => s.text.toLowerCase().includes(kw))
+        : currentResult.segments;
+
+      let text = "";
+      if (mode === "timestamp") {
+        text = segs.map((s) => `[${formatTime(s.start)}] ${s.text}`).join("\n");
+      } else if (mode === "lines") {
+        text = segs.map((s) => s.text).join("\n");
+      } else {
+        text = segs.map((s) => s.text).join(" ");
+      }
+
+      document.getElementById("outputArea").value = text;
+      document.getElementById("countBadge").textContent = `共 ${segs.length} 段 • ${text.length} 字`;
+    }
+
+    function filterSegments() {
+      renderTranscript(document.getElementById("searchInput").value);
+    }
+
+    function clearSearch() {
+      document.getElementById("searchInput").value = "";
+      renderTranscript("");
+    }
+
+    async function copyText() {
+      const text = document.getElementById("outputArea").value;
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      const btn = document.getElementById("copyBtn");
+      const old = btn.textContent;
+      btn.textContent = "已複製到剪貼簿 ✓";
+      setTimeout(() => { btn.textContent = old; }, 1800);
+    }
+
+    function downloadFile(ext) {
+      if (!currentResult) return;
+      const safeTitle = (currentResult.title || currentResult.video_id || "transcript")
+        .replace(/[\\/:*?"<>|]/g, "_")
+        .slice(0, 60);
+
+      let content = "";
+      let mime = "text/plain;charset=utf-8";
+
+      if (ext === "srt") {
+        content = currentResult.segments
+          .map((s, idx) => `${idx + 1}\n${formatSrtTime(s.start)} --> ${formatSrtTime(s.end)}\n${s.text}\n`)
+          .join("\n");
+      } else if (ext === "md") {
+        const body = document.getElementById("outputArea").value;
+        content = `# ${currentResult.title || currentResult.video_id}\n\n- 影片連結：https://www.youtube.com/watch?v=${currentResult.video_id}\n- 來源方式：${currentResult.source_detail}\n- 辨識語言：${currentResult.language}\n\n---\n\n${body}\n`;
+        mime = "text/markdown;charset=utf-8";
+      } else {
+        content = document.getElementById("outputArea").value;
+      }
+
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${safeTitle}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    checkBackendHealth();
+  </script>
+</body>
+</html>
